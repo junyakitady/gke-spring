@@ -30,7 +30,7 @@ spec:
         whenUnsatisfiable: DoNotSchedule           # 厳格
         labelSelector:
           matchLabels:
-            app: spring-front                      # 分散対象にする自分自身の Pod ラベルを指定      
+            app: spring-front                      # 分散対象にする自分自身の Pod ラベルを指定
       containers:
       - name: spring-front-container
         image: asia-northeast1-docker.pkg.dev/noogler-2/app/gke-spring-native:latest
@@ -89,7 +89,7 @@ spec:
         whenUnsatisfiable: DoNotSchedule           # 厳格
         labelSelector:
           matchLabels:
-            app: spring-back                       # 分散対象にする自分自身の Pod ラベルを指定      
+            app: spring-back                       # 分散対象にする自分自身の Pod ラベルを指定
       containers:
       - name: spring-back-container
         image: asia-northeast1-docker.pkg.dev/noogler-2/app/gke-spring-native:latest
@@ -127,9 +127,10 @@ kind: Service
 metadata:
   name: spring-front-service
   annotations:
-    cloud.google.com/neg: '{"ingress": true}' # コンテナネイティブ負荷分散（NEG）を有効化
+    # 手動 GALB 用の Standalone NEG を作成 + zones:["*"] でリージョン全ゾーンの空 NEG を事前作成（GKE 1.36.2+）
+    cloud.google.com/neg: '{"exposed_ports": {"80":{"name": "neg-spring-front-80"}}, "zones": ["*"]}'
 spec:
-  type: ClusterIP # 外部公開不要なため LoadBalancerからClusterIP に変更
+  type: ClusterIP
   selector:
     app: spring-front
   ports:
@@ -141,8 +142,11 @@ apiVersion: v1
 kind: Service
 metadata:
   name: spring-back-service
+  annotations:
+    # 手動 GALB 用の Standalone NEG を作成 + zones:["*"] でリージョン全ゾーンの空 NEG を事前作成（GKE 1.36.2+）
+    cloud.google.com/neg: '{"exposed_ports": {"80":{"name": "neg-spring-back-80"}}, "zones": ["*"]}'
 spec:
-  type: ClusterIP # 外部公開不要なため LoadBalancerからClusterIP に変更
+  type: ClusterIP
   selector:
     app: spring-back
   ports:
@@ -154,32 +158,5 @@ spec:
     protocol: TCP
     port: 8080
     targetPort: 8080
----
-# Gatewayリソースの定義
-apiVersion: gateway.networking.k8s.io/v1
-kind: Gateway
-metadata:
-  name: external-http-gateway
-spec:
-  gatewayClassName: gke-l7-global-external-managed # グローバル外部L7ロードバランサを指定
-  listeners:
-  - name: http
-    protocol: HTTP
-    port: 80
----
-# HTTPRouteリソースの定義（ルーティング設定）
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: spring-front-route
-spec:
-  parentRefs:
-  - name: external-http-gateway
-  rules:
-  - matches:
-    - path:
-        type: PathPrefix
-        value: / # / 以下のすべてのアクセスをフロントエンドにルーティング
-    backendRefs:
-    - name: spring-front-service
-      port: 80
+# ※ 以前の Gateway (external-http-gateway) / HTTPRoute (spring-front-route) は
+#    手動 GALB (shared-galb-path-demo) に置き換えるため削除しました。
